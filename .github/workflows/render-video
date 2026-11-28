@@ -1,0 +1,63 @@
+name: Render RepEAT MP4
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repeateat-video-render
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install project dependencies
+        run: npm ci
+
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+
+      - name: Start Motion Canvas editor
+        run: |
+          npm run start -- --host 127.0.0.1 > /tmp/motion-canvas.log 2>&1 &
+          echo $! > /tmp/motion-canvas.pid
+
+      - name: Render MP4 through the Motion Canvas editor
+        run: node scripts/render-video.mjs
+
+      - name: Upload rendered MP4
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RepEAT-MP4
+          path: output/**/*.mp4
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload debug files if rendering fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RepEAT-render-debug
+          path: |
+            motion-canvas-error.png
+            /tmp/motion-canvas.log
+            output/
+          if-no-files-found: ignore
+          retention-days: 7
